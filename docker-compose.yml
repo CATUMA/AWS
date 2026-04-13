@@ -1,0 +1,100 @@
+
+
+services:
+
+  # ── Base de datos PostgreSQL ───────────────────────────────
+  postgres:
+    image: postgres:15-alpine
+    container_name: fcelectro-postgres
+    restart: always
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: postgres
+    ports:
+      - "5433:5432"        # Puerto externo 5433 para DBeaver/TablePlus
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init-db.sh:/docker-entrypoint-initdb.d/init-db.sh
+    networks:
+      - fcelectro-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── API Gateway ────────────────────────────────────────────
+  apigateway:
+    build:
+      context: ./apigateway
+      dockerfile: Dockerfile
+    container_name: fcelectro-apigateway
+    restart: always
+    ports:
+      - "3000:3000"
+    environment:
+      PORT: 3000
+      PRODUCTOS_SERVICE_URL: http://apiproducto:3001/api
+      INVENTARIO_SERVICE_URL: http://apinventario:3002/api
+    depends_on:
+      - apiproducto
+      - apinventario
+    networks:
+      - fcelectro-network
+
+  # ── API Producto ───────────────────────────────────────────
+  apiproducto:
+    build:
+      context: ./apiproducto
+      dockerfile: Dockerfile
+    container_name: fcelectro-apiproducto
+    restart: always
+    ports:
+      - "3001:3001"        # Acceso externo para pruebas directas con Postman
+    environment:
+      PORT: 3001
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
+      DB_NAME: productosdb
+      DB_SYNC: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - fcelectro-network
+
+  # ── API Inventario ─────────────────────────────────────────
+  apinventario:
+    build:
+      context: ./apiinventario
+      dockerfile: Dockerfile
+    container_name: fcelectro-apinventario
+    restart: always
+    ports:
+      - "3002:3002"        # Acceso externo para pruebas directas con Postman
+    environment:
+      PORT: 3002
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
+      DB_NAME: inventariodb
+      DB_SYNC: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - fcelectro-network
+
+# ── Volúmenes y Red ────────────────────────────────────────────
+volumes:
+  postgres_data:
+    name: fcelectro-postgres-data
+
+networks:
+  fcelectro-network:
+    name: fcelectro-network
+    driver: bridge
